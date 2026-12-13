@@ -700,12 +700,7 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
     }
 
     private String hmac(String code, String nonce) throws Exception {
-        Mac mac = Mac.getInstance("HmacSHA256");
-        mac.init(new SecretKeySpec(code.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-        byte[] digest = mac.doFinal(nonce.getBytes(StandardCharsets.UTF_8));
-        StringBuilder hex = new StringBuilder();
-        for (byte b : digest) hex.append(String.format(Locale.US, "%02x", b & 0xff));
-        return hex.toString();
+        return PairingCrypto.hmac(code, nonce);
     }
 
     private void sendToKey(String message) {
