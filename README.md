@@ -25,3 +25,8 @@ See the archive's `README.md` and `PROJECT_STATUS.md` for project details and th
 The separate project in [dual-pos](dual-pos/) contains two independent Android apps: [Terminal](dual-pos/terminal/) and [Key](dual-pos/key/). Build them using the **SMART POS Dual APKs** workflow in the Actions tab. It publishes two artifacts: `SMART-POS-Terminal-debug-APK` and `SMART-POS-Key-debug-APK`.
 
 Pairing is limited to a one-time code over a local Wi-Fi network that the user controls. The apps do not scan networks. All operations and receipts are simulation-only; receipts are visibly marked as not paid.
+
+
+## SMART POS Dual Demo 2.1
+
+The latest two-app demonstration is in [dual-pos](dual-pos/README.md). It contains two separate Android apps, local one-time network pairing with HMAC challenge-response, built-in numeric input, optional safe NFC-object detection, configurable terminal settings, persisted local demo history, and explicit non-payment receipts. Use the **SMART POS Dual APKs (Build)** GitHub Actions workflow to build both APKs as separate artifacts.
