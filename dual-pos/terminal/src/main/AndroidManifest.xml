@@ -6,7 +6,7 @@
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
-        android:label="SMART POS Terminal"
+        android:label="SMART POS Terminal (DEMO)"
         android:theme="@style/AppTheme">
         <activity
             android:name=".MainActivity"
