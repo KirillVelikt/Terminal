@@ -135,6 +135,9 @@ public class MainActivity extends Activity {
     }
 
     private void showLogin() {
+        uiHandler.removeCallbacks(codeTicker);
+        codeView = null;
+        expiryView = null;
         shell("Панель администратора");
         TextView note = text("Введите демонстрационный пароль", 15, muted, false);
         note.setGravity(Gravity.CENTER);
