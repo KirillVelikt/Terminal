@@ -45,6 +45,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import android.util.Base64;
+import android.util.Log;
 
 public class MainActivity extends Activity {
     private static final int PORT = 39821;
@@ -589,9 +590,9 @@ public class MainActivity extends Activity {
         pairingCode = "";
         codeExpiresAt = 0L;
         ServerSocket listener = server;
-        if (listener != null) try { listener.close(); } catch (Exception ignored) { }
+        if (listener != null) try { listener.close(); } catch (Exception e) { Log.w("SMART_POS_KEY", "Server socket cleanup failed", e); }
         Socket client = activeSocket;
-        if (client != null) try { client.close(); } catch (Exception ignored) { }
+        if (client != null) try { client.close(); } catch (Exception e) { Log.w("SMART_POS_KEY", "Client socket cleanup failed", e); }
         activeSocket = null;
         sessionActive.set(false);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
