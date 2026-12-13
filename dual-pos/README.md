@@ -1,57 +1,67 @@
-# SMART POS Dual Demo
+# SMART POS Dual Demo 2.2
 
-Two separate Android applications are built from this project.
+Два отдельных Android-приложения для безопасной демонстрации интерфейса терминала и локального администрирования.
 
-## SMART POS Terminal
+## 1. SMART POS Terminal (DEMO)
 
-- Custom on-screen number pad for demo amounts, pairing code and exit PIN.
-- NFC reader-mode detection of compatible NFC objects. It reads only Android technology names; it does not read card numbers, payment applets, PINs or banking data.
-- Optional button sounds and vibration.
-- Configurable cashier and terminal labels.
-- Local history of the last 50 simulated operations.
-- Demo receipt that is permanently marked **DEMO — NOT PAID**.
-- Pairing gate: the amount keypad stays locked until SMART POS Key confirms the one-time code.
-- Exit gate with demo PIN `1234` for the in-app exit and Android Back action.
+- Экран терминала с суммой и собственной цифровой клавиатурой.
+- Встроенная клавиатура для IP-адреса, кода подключения и PIN выхода — системная клавиатура для этих полей не вызывается.
+- Поддерживаемое Android NFC-обнаружение бесконтактных объектов. Приложение показывает только типы NFC-технологий и не читает банковские реквизиты.
+- Настройки имени демо-кассира и терминала.
+- Переключатели звука и виброотклика.
+- Локальная история до 50 демонстрационных операций.
+- Демо-квитанция с суммой, кассиром, терминалом, датой и уникальным демонстрационным номером.
+- Защита выхода из приложения демонстрационным PIN `1234`.
 
-## SMART POS Key
+## 2. SMART POS Key (DEMO)
 
-- Administrator screen protected by demo PIN `1234`.
-- Detects the current active Wi-Fi/Ethernet network and displays the phone's local IPv4 address. It does not scan nearby devices or networks.
-- Generates a six-digit pairing code valid for five minutes and for one use.
-- Local server listens on TCP port `39821`.
-- Uses a random challenge and HMAC-SHA256 response. The pairing code itself is not sent over the network.
-- Invalidates the pairing code after five failed attempts.
-- Shows connection state and incoming demo-operation events.
+- Отдельная панель администратора с демонстрационным PIN `1234`.
+- Показывает IPv4 текущей Wi-Fi/Ethernet сети. Не сканирует чужие устройства и сети.
+- Создаёт одноразовый шестизначный код сопряжения со сроком действия пять минут.
+- Кнопки копирования IP-адреса и кода подключения.
+- Локальный сервер TCP на порту `39821`, привязанный к адресу активной локальной сети.
+- Сопряжение использует случайный challenge и HMAC-SHA256: сам код не передаётся по сети.
+- Ограничение одновременных попыток и временная блокировка после нескольких неверных кодов.
+- Отображает статус подключения и последние демо-события; журнал сохраняется локально.
 
-## Pairing both phones
+## Подключение двух устройств
 
-1. Install both APKs on two Android devices connected to the same trusted Wi-Fi network.
-2. Open **SMART POS Key** and enter demo admin PIN `1234`.
-3. Press **Create / update code**, then **Start connection server**.
-4. Copy the Key phone's local IPv4 address and six-digit code.
-5. On **SMART POS Terminal**, open **Connect Key**, enter the IPv4 address and code using its built-in keypad.
-6. When paired, a demo-operation event from Terminal appears in the Key app.
-7. After a code is used or expires, generate another code before pairing again.
+1. Установи оба APK на Android-устройства, подключённые к одной доверенной Wi-Fi сети.
+2. Открой **SMART POS Key (DEMO)** и введи PIN администратора `1234`.
+3. Нажми **Создать / обновить код**, затем **Запустить сервер подключения**.
+4. Скопируй локальный IP-адрес и шестизначный код с экрана Key.
+5. На терминале открой **Подключить ключ**, введи IP и код с помощью встроенной клавиатуры.
+6. После успешного сопряжения Key покажет событие при запуске демонстрационной операции.
+7. Код действует один раз. После подключения или истечения срока создай новый код для следующего устройства.
 
-Keep SMART POS Key open while using the demo session. If the Wi-Fi network changes, reconnect using the new IP address.
+Оставь SMART POS Key открытым на время демонстрационной сессии. После смены Wi-Fi сети останови и запусти сервер снова.
 
-## Important limitations
+## Важные ограничения
 
-This is an offline/local-network demonstration, not an internet cloud service or certified point-of-sale product. It does not connect to banks, request authorisation, accept funds or prove that money was paid. A receipt is only a demonstration screen. Generic NFC detection is not guaranteed to identify every bank card; some payment cards do not expose a tag that a general-purpose Android reader app can inspect. The app deliberately does not read payment-card data.
+Это **локальная демонстрация**, а не облачный платёжный сервис и не сертифицированный POS-терминал. Приложения не соединяются с банками, не запрашивают авторизацию, не принимают деньги и не подтверждают оплату. Демо-квитанция не является кассовым чеком или доказательством платежа и всегда помечается как **«DEMO — НЕ ОПЛАЧЕНО»**.
 
-The PINs `1234` are demonstration values, not production authentication. The terminal PIN protects the in-app exit and Android Back action, but an ordinary app cannot block the system Home gesture or force-stop; full kiosk lockdown requires Android device-owner provisioning. Use only a private Wi-Fi network you control. Do not enter real card details or personal banking credentials.
+NFC-обнаружение зависит от устройства и типа карты/метки. Некоторые банковские карты могут не отвечать на обычное NFC-обнаружение Android. Приложение намеренно не читает PAN, Track 2, EMV-приложения, PIN или другие платёжные данные.
 
-## Build
+PIN `1234` предназначен только для демонстрации и не обеспечивает производственную защиту. Используй только собственную доверенную сеть Wi-Fi. Не вводи реальные данные карты и банковские пароли.
 
-Requirements: JDK 17, Android SDK Platform 35, Android Build Tools 35.0.0, Gradle 8.9.
+## Сборка
+
+Требуются JDK 17, Android SDK Platform 35, Android Build Tools 35.0.0 и Gradle 8.9.
+
+Локальная сборка:
 
 ```bash
-gradle --no-daemon -p dual-pos assembleDebug
+gradle --no-daemon -p dual-pos clean testDebugUnitTest assembleDebug
 ```
 
-APK outputs:
+Результаты:
 
 - `dual-pos/terminal/build/outputs/apk/debug/terminal-debug.apk`
 - `dual-pos/key/build/outputs/apk/debug/key-debug.apk`
 
-Or use the GitHub Actions workflow **SMART POS Dual APKs (Build)**. It uploads separate artifacts named `SMART-POS-Terminal-debug-APK` and `SMART-POS-Key-debug-APK`.
+Или запусти GitHub Actions workflow **SMART POS Dual APKs (Release build)**. Он выполняет чистую сборку, запускает unit-test задачи, проверяет подписи APK и публикует отдельные артефакты:
+
+- `SMART-POS-Terminal-debug-APK`
+- `SMART-POS-Key-debug-APK`
+
+Это debug APK с тестовой подписью Android. Для production-релиза понадобится отдельный приватный keystore и реальная платёжная интеграция у сертифицированного провайдера — в этом демонстрационном проекте их нет.
