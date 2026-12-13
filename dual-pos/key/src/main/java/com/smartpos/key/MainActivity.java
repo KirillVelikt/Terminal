@@ -10,6 +10,8 @@ import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.WindowManager;
 import android.widget.Button;
@@ -57,6 +59,13 @@ public class MainActivity extends Activity {
     private TextView networkView;
     private TextView activityView;
     private TextView expiryView;
+    private final Handler uiHandler = new Handler(Looper.getMainLooper());
+    private final Runnable codeTicker = new Runnable() {
+        @Override public void run() {
+            updateAdminStatus();
+            if (codeView != null) uiHandler.postDelayed(this, 1000L);
+        }
+    };
     private volatile String pairingCode = "";
     private volatile long codeExpiresAt = 0L;
     private volatile boolean running = false;
@@ -176,6 +185,7 @@ public class MainActivity extends Activity {
     }
 
     private void showAdmin() {
+        uiHandler.removeCallbacks(codeTicker);
         shell("Управление терминалом");
 
         LinearLayout networkCard = new LinearLayout(this);
@@ -237,6 +247,7 @@ public class MainActivity extends Activity {
                 .setMessage("Это демонстрационный инструмент сопряжения двух приложений в одной Wi-Fi сети. Код действует 5 минут и используется один раз. Проверка выполняется через HMAC challenge-response: сам код не отправляется по сети. Приложение не ищет чужие устройства, не получает данные банковских карт и не проводит платежи. Для настоящих платежей нужен сертифицированный платёжный провайдер.")
                 .setPositiveButton("Понятно", null).show());
 
+        uiHandler.post(codeTicker);
         Button logout = button("ВЫЙТИ ИЗ ПАНЕЛИ", panelLight);
         root.addView(logout, new LinearLayout.LayoutParams(-1, 48));
         logout.setOnClickListener(v -> {
@@ -253,8 +264,11 @@ public class MainActivity extends Activity {
     private String expiryText() {
         if (!pairingCode.isEmpty() && codeExpiresAt <= System.currentTimeMillis()) return "Срок действия кода истёк";
         if (pairingCode.isEmpty()) return "Код не создан";
-        String time = new SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(new Date(codeExpiresAt));
-        return "Действует до " + time + " • одноразовый";
+        long seconds = Math.max(0L, (codeExpiresAt - System.currentTimeMillis() + 999L) / 1000L);
+        long minutes = seconds / 60L;
+        long remainder = seconds % 60L;
+        String time = String.format(Locale.US, "%02d:%02d", minutes, remainder);
+        return "Истекает через " + time + " • одноразовый";
     }
 
     private String statusText() {
@@ -480,7 +494,20 @@ public class MainActivity extends Activity {
         Toast.makeText(this, value, Toast.LENGTH_SHORT).show();
     }
 
+    @Override public void onBackPressed() {
+        new AlertDialog.Builder(this)
+                .setTitle("Выйти из SMART POS Key?")
+                .setMessage("Сервер подключения будет остановлен, текущая демо-сессия завершится.")
+                .setPositiveButton("Выйти", (d, w) -> {
+                    stopServer();
+                    finish();
+                })
+                .setNegativeButton("Остаться", null)
+                .show();
+    }
+
     @Override protected void onDestroy() {
+        uiHandler.removeCallbacks(codeTicker);
         stopServer();
         super.onDestroy();
     }
