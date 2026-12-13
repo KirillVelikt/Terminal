@@ -19,6 +19,7 @@ Two separate Android applications are built from this project.
 - Generates a six-digit pairing code valid for five minutes and for one use.
 - Local server listens on TCP port `39821`.
 - Uses a random challenge and HMAC-SHA256 response. The pairing code itself is not sent over the network.
+- Invalidates the pairing code after five failed attempts.
 - Shows connection state and incoming demo-operation events.
 
 ## Pairing both phones
@@ -37,7 +38,7 @@ Keep SMART POS Key open while using the demo session. If the Wi-Fi network chang
 
 This is an offline/local-network demonstration, not an internet cloud service or certified point-of-sale product. It does not connect to banks, request authorisation, accept funds or prove that money was paid. A receipt is only a demonstration screen. Generic NFC detection is not guaranteed to identify every bank card; some payment cards do not expose a tag that a general-purpose Android reader app can inspect. The app deliberately does not read payment-card data.
 
-The PINs `1234` are demonstration values, not production authentication. Use only a private Wi-Fi network you control. Do not enter real card details or personal banking credentials.
+The PINs `1234` are demonstration values, not production authentication. The terminal PIN protects the in-app exit and Android Back action, but an ordinary app cannot block the system Home gesture or force-stop; full kiosk lockdown requires Android device-owner provisioning. Use only a private Wi-Fi network you control. Do not enter real card details or personal banking credentials.
 
 ## Build
 
