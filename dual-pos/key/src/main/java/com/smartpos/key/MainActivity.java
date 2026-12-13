@@ -36,6 +36,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -52,6 +53,7 @@ public class MainActivity extends Activity {
 
     private final SecureRandom secureRandom = new SecureRandom();
     private final AtomicBoolean sessionActive = new AtomicBoolean(false);
+    private final AtomicInteger failedAttempts = new AtomicInteger(0);
     private final ArrayList<String> operations = new ArrayList<>();
     private LinearLayout root;
     private TextView codeView;
@@ -316,6 +318,7 @@ public class MainActivity extends Activity {
         int number = secureRandom.nextInt(1000000);
         pairingCode = String.format(Locale.US, "%06d", number);
         codeExpiresAt = System.currentTimeMillis() + CODE_LIFETIME_MS;
+        failedAttempts.set(0);
         updateAdminStatus();
         toast("Создан новый одноразовый код");
     }
@@ -387,7 +390,20 @@ public class MainActivity extends Activity {
                 valid = MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),
                         supplied.trim().toLowerCase(Locale.US).getBytes(StandardCharsets.UTF_8));
             }
-            if (!valid || !running) {
+            if (!valid) {
+                int failures = failedAttempts.incrementAndGet();
+                if (failures >= 5) {
+                    pairingCode = "";
+                    codeExpiresAt = 0L;
+                    runOnUiThread(() -> {
+                        updateAdminStatus();
+                        toast("Код сброшен после пяти неверных попыток");
+                    });
+                }
+                out.println("DENIED");
+                return;
+            }
+            if (!running) {
                 out.println("DENIED");
                 return;
             }
