@@ -10,6 +10,8 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.media.AudioManager;
 import android.media.ToneGenerator;
+import android.nfc.NfcAdapter;
+import android.nfc.Tag;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -43,7 +45,7 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import android.util.Base64;
 
-public class MainActivity extends Activity {
+public class MainActivity extends Activity implements NfcAdapter.ReaderCallback {
     private static final int PORT = 39821;
     private static final String PREFS = "smart_pos_demo";
     private final int bg = Color.rgb(9, 16, 28);
@@ -55,6 +57,9 @@ public class MainActivity extends Activity {
     private LinearLayout root;
     private TextView amountView;
     private TextView statusView;
+    private TextView nfcStatusView;
+    private NfcAdapter nfcAdapter;
+    private volatile String nfcLastEvent = "";
     private String amount = "";
     private String cashier = "Демо-кассир";
     private String terminalName = "SMART POS DEMO";
@@ -81,6 +86,7 @@ public class MainActivity extends Activity {
         soundEnabled = prefs.getBoolean("sound", true);
         vibrationEnabled = prefs.getBoolean("vibration", true);
         loadHistory();
+        nfcAdapter = NfcAdapter.getDefaultAdapter(this);
         styleSystemBars();
         showHome();
     }
@@ -155,6 +161,70 @@ public class MainActivity extends Activity {
         TextView disclaimer = text("ДЕМОНСТРАЦИЯ • НЕ ПРИНИМАЕТ И НЕ ПОДТВЕРЖДАЕТ ПЛАТЕЖИ", 10, 0xffffc45c, true);
         disclaimer.setGravity(Gravity.CENTER);
         root.addView(disclaimer, new LinearLayout.LayoutParams(-1, 34));
+        nfcStatusView = text(nfcStatusText(), 12, nfcStatusColor(), true);
+        nfcStatusView.setGravity(Gravity.CENTER);
+        nfcStatusView.setPadding(8, 6, 8, 6);
+        nfcStatusView.setBackgroundColor(panel);
+        root.addView(nfcStatusView, new LinearLayout.LayoutParams(-1, 42));
+    }
+
+    private int nfcStatusColor() {
+        if (nfcAdapter == null) return 0xffffc45c;
+        if (!nfcAdapter.isEnabled()) return 0xffffc45c;
+        return nfcLastEvent.isEmpty() ? muted : mint;
+    }
+
+    private String nfcStatusText() {
+        if (nfcAdapter == null) return "NFC: ЭТО УСТРОЙСТВО НЕ ПОДДЕРЖИВАЕТ NFC";
+        if (!nfcAdapter.isEnabled()) return "NFC ВЫКЛЮЧЕН • ВКЛЮЧИТЕ ЕГО В НАСТРОЙКАХ ANDROID";
+        return nfcLastEvent.isEmpty()
+                ? "NFC ГОТОВ • ОЖИДАНИЕ БЕСКОНТАКТНОГО ОБЪЕКТА"
+                : nfcLastEvent;
+    }
+
+    @Override public void onTagDiscovered(Tag tag) {
+        StringBuilder technologies = new StringBuilder();
+        for (String tech : tag.getTechList()) {
+            if (technologies.length() > 0) technologies.append(", ");
+            int dot = tech.lastIndexOf('.');
+            technologies.append(dot >= 0 ? tech.substring(dot + 1) : tech);
+        }
+        nfcLastEvent = "NFC-ОБЪЕКТ ОБНАРУЖЕН • " + technologies
+                + " • ДАННЫЕ НЕ ЧИТАЛИСЬ";
+        runOnUiThread(() -> {
+            if (nfcStatusView != null) {
+                nfcStatusView.setText(nfcStatusText());
+                nfcStatusView.setTextColor(nfcStatusColor());
+            }
+            toast("NFC-объект обнаружен. Платёж не выполнялся.");
+        });
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (nfcAdapter != null && nfcAdapter.isEnabled()) {
+            try {
+                nfcAdapter.enableReaderMode(this, this,
+                        NfcAdapter.FLAG_READER_NFC_A | NfcAdapter.FLAG_READER_NFC_B
+                                | NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK,
+                        null);
+            } catch (Exception ignored) { }
+        }
+        refreshNfcStatus();
+    }
+
+    @Override protected void onPause() {
+        if (nfcAdapter != null) {
+            try { nfcAdapter.disableReaderMode(this); } catch (Exception ignored) { }
+        }
+        super.onPause();
+    }
+
+    private void refreshNfcStatus() {
+        if (nfcStatusView != null) {
+            nfcStatusView.setText(nfcStatusText());
+            nfcStatusView.setTextColor(nfcStatusColor());
+        }
     }
 
     private void showHome() {
@@ -162,6 +232,7 @@ public class MainActivity extends Activity {
         TextView name = text(terminalName, 13, muted, true);
         name.setGravity(Gravity.CENTER);
         root.addView(name, new LinearLayout.LayoutParams(-1, 28));
+        refreshNfcStatus();
 
         TextView label = text("СУММА ДЕМО-ОПЕРАЦИИ", 12, muted, true);
         label.setGravity(Gravity.CENTER);
