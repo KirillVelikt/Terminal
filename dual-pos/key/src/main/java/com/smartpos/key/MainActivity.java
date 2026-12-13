@@ -56,6 +56,7 @@ public class MainActivity extends Activity {
     private TextView statusView;
     private TextView networkView;
     private TextView activityView;
+    private TextView expiryView;
     private volatile String pairingCode = "";
     private volatile long codeExpiresAt = 0L;
     private volatile boolean running = false;
@@ -196,17 +197,16 @@ public class MainActivity extends Activity {
         codeView.setGravity(Gravity.CENTER);
         codeView.setPadding(0, 12, 0, 12);
         root.addView(codeView, new LinearLayout.LayoutParams(-1, 70));
-        TextView expiry = text(expiryText(), 12, muted, false);
-        expiry.setGravity(Gravity.CENTER);
-        root.addView(expiry);
+        expiryView = text(expiryText(), 12, muted, false);
+        expiryView.setGravity(Gravity.CENTER);
+        root.addView(expiryView);
 
         Button generate = button("СОЗДАТЬ / ОБНОВИТЬ КОД", Color.rgb(18, 135, 105));
         root.addView(generate, new LinearLayout.LayoutParams(-1, 54));
         generate.setOnClickListener(v -> {
             if (sessionActive.get()) { toast("Сначала отключите текущий терминал"); return; }
             generateCode();
-            codeView.setText(displayCode());
-            expiry.setText(expiryText());
+            updateAdminStatus();
         });
 
         statusView = text(statusText(), 14, running ? mint : 0xffffc45c, true);
@@ -246,12 +246,13 @@ public class MainActivity extends Activity {
     }
 
     private String displayCode() {
-        if (pairingCode.isEmpty()) return "••••••";
+        if (pairingCode.isEmpty() || codeExpiresAt <= System.currentTimeMillis()) return "••••••";
         return pairingCode;
     }
 
     private String expiryText() {
-        if (pairingCode.isEmpty() || codeExpiresAt <= System.currentTimeMillis()) return "Код не создан";
+        if (!pairingCode.isEmpty() && codeExpiresAt <= System.currentTimeMillis()) return "Срок действия кода истёк";
+        if (pairingCode.isEmpty()) return "Код не создан";
         String time = new SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(new Date(codeExpiresAt));
         return "Действует до " + time + " • одноразовый";
     }
@@ -298,6 +299,7 @@ public class MainActivity extends Activity {
         int number = secureRandom.nextInt(1000000);
         pairingCode = String.format(Locale.US, "%06d", number);
         codeExpiresAt = System.currentTimeMillis() + CODE_LIFETIME_MS;
+        updateAdminStatus();
         toast("Создан новый одноразовый код");
     }
 
@@ -451,6 +453,7 @@ public class MainActivity extends Activity {
             statusView.setTextColor(sessionActive.get() ? mint : (running ? mint : 0xffffc45c));
         }
         if (codeView != null) codeView.setText(displayCode());
+        if (expiryView != null) expiryView.setText(expiryText());
         if (networkView != null) networkView.setText(networkSummary());
     }
 
