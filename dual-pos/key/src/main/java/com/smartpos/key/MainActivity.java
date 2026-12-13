@@ -435,8 +435,7 @@ public class MainActivity extends Activity {
             boolean valid = false;
             if (codeCurrent && supplied != null && supplied.length() <= 128) {
                 String expected = hmac(codeSnapshot, nonce);
-                valid = MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),
-                        supplied.trim().toLowerCase(Locale.US).getBytes(StandardCharsets.UTF_8));
+                valid = PairingCrypto.constantTimeEquals(expected, supplied.trim().toLowerCase(Locale.US));
             }
             if (!valid) {
                 int failures = failedAttempts.incrementAndGet();
@@ -567,12 +566,7 @@ public class MainActivity extends Activity {
     }
 
     private String hmac(String code, String nonce) throws Exception {
-        Mac mac = Mac.getInstance("HmacSHA256");
-        mac.init(new SecretKeySpec(code.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-        byte[] digest = mac.doFinal(nonce.getBytes(StandardCharsets.UTF_8));
-        StringBuilder hex = new StringBuilder();
-        for (byte b : digest) hex.append(String.format(Locale.US, "%02x", b & 0xff));
-        return hex.toString();
+        return PairingCrypto.hmac(code, nonce);
     }
 
     private void updateAdminStatus() {
