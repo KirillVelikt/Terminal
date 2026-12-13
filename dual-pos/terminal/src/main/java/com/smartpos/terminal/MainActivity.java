@@ -2,145 +2,659 @@ package com.smartpos.terminal;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.media.AudioManager;
+import android.media.ToneGenerator;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.*;
+import android.view.Window;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.io.PrintWriter;
+import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.Locale;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import android.util.Base64;
 
 public class MainActivity extends Activity {
-    private final int bg = Color.rgb(10, 17, 29), panel = Color.rgb(20, 31, 48), mint = Color.rgb(40, 214, 164);
-    private LinearLayout root, keypad;
-    private TextView amountView, statusView;
-    private String amount = "";
-    private boolean paired = false;
-    private String cashier = "Демо-кассир";
-    private int operations = 0;
+    private static final int PORT = 39821;
+    private static final String PREFS = "smart_pos_demo";
+    private final int bg = Color.rgb(9, 16, 28);
+    private final int panel = Color.rgb(20, 31, 48);
+    private final int panelLight = Color.rgb(31, 46, 66);
+    private final int mint = Color.rgb(40, 214, 164);
+    private final int muted = Color.rgb(159, 176, 197);
 
-    @Override public void onCreate(Bundle state) { super.onCreate(state); showHome(); }
+    private LinearLayout root;
+    private TextView amountView;
+    private TextView statusView;
+    private String amount = "";
+    private String cashier = "Демо-кассир";
+    private String terminalName = "SMART POS DEMO";
+    private boolean soundEnabled = true;
+    private boolean vibrationEnabled = true;
+    private boolean paired = false;
+    private final ArrayList<String> history = new ArrayList<>();
+    private SharedPreferences prefs;
+    private volatile Socket sessionSocket;
+    private volatile PrintWriter sessionOut;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable heartbeat = new Runnable() {
+        @Override public void run() {
+            sendToKey("PING");
+            if (paired) handler.postDelayed(this, 12000);
+        }
+    };
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        cashier = prefs.getString("cashier", cashier);
+        terminalName = prefs.getString("terminal_name", terminalName);
+        soundEnabled = prefs.getBoolean("sound", true);
+        vibrationEnabled = prefs.getBoolean("vibration", true);
+        loadHistory();
+        styleSystemBars();
+        showHome();
+    }
+
+    private void styleSystemBars() {
+        getWindow().setStatusBarColor(bg);
+        getWindow().setNavigationBarColor(bg);
+    }
 
     private TextView text(String value, int size, int color, boolean bold) {
-        TextView t = new TextView(this); t.setText(value); t.setTextSize(size); t.setTextColor(color);
+        TextView t = new TextView(this);
+        t.setText(value);
+        t.setTextSize(size);
+        t.setTextColor(color);
+        t.setGravity(Gravity.CENTER_VERTICAL);
         if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         return t;
     }
-    private LinearLayout column() { LinearLayout l = new LinearLayout(this); l.setOrientation(1); l.setPadding(22,18,22,18); return l; }
-    private LinearLayout row() { LinearLayout l = new LinearLayout(this); l.setOrientation(0); l.setGravity(Gravity.CENTER); return l; }
+
+    private LinearLayout column() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(18, 14, 18, 18);
+        return l;
+    }
+
+    private LinearLayout row() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.HORIZONTAL);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        return l;
+    }
+
     private Button button(String label, int color) {
-        Button b = new Button(this); b.setText(label); b.setTextColor(Color.WHITE); b.setAllCaps(false);
-        b.setTextSize(15); b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(color));
+        Button b = new Button(this);
+        b.setText(label);
+        b.setTextColor(Color.WHITE);
+        b.setAllCaps(false);
+        b.setTextSize(14);
+        b.setMinHeight(48);
+        b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(color));
         return b;
     }
+
     private void base(String title) {
-        root = column(); root.setBackgroundColor(bg);
-        TextView brand = text("SMART POS  •  DEMO", 13, mint, true); brand.setGravity(Gravity.CENTER);
-        root.addView(brand, new LinearLayout.LayoutParams(-1,48));
-        TextView heading = text(title, 25, Color.WHITE, true); heading.setGravity(Gravity.CENTER);
-        root.addView(heading, new LinearLayout.LayoutParams(-1,58));
-        statusView = text(paired ? "● ДЕМО-СЕАНС ПОДКЛЮЧЁН" : "○ НЕ ПОДКЛЮЧЁН", 13, paired ? mint : 0xffffc45c, true);
-        statusView.setGravity(Gravity.CENTER); root.addView(statusView, new LinearLayout.LayoutParams(-1,38));
-        TextView disclaimer = text("ДЕМОНСТРАЦИОННЫЙ РЕЖИМ • НЕ ПРИНИМАЕТ ПЛАТЕЖИ", 10, 0xffffc45c, true);
-        disclaimer.setGravity(Gravity.CENTER); root.addView(disclaimer, new LinearLayout.LayoutParams(-1,28));
-        setContentView(root);
+        root = column();
+        root.setBackgroundColor(bg);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(bg);
+        scroll.addView(root);
+        setContentView(scroll);
+
+        TextView brand = text("SMART POS  /  DEMO EDITION", 12, mint, true);
+        brand.setGravity(Gravity.CENTER);
+        root.addView(brand, new LinearLayout.LayoutParams(-1, 36));
+
+        TextView heading = text(title, 25, Color.WHITE, true);
+        heading.setGravity(Gravity.CENTER);
+        root.addView(heading, new LinearLayout.LayoutParams(-1, 54));
+
+        LinearLayout statusCard = row();
+        statusCard.setPadding(14, 8, 14, 8);
+        statusCard.setBackgroundColor(panel);
+        TextView dot = text(paired ? "●" : "●", 17, paired ? mint : 0xffffc45c, true);
+        statusCard.addView(dot);
+        statusView = text(paired ? "  ДЕМО-КЛЮЧ ПОДКЛЮЧЁН" : "  ОЖИДАНИЕ ПОДКЛЮЧЕНИЯ", 12,
+                paired ? mint : 0xffffc45c, true);
+        statusCard.addView(statusView, new LinearLayout.LayoutParams(0, 32, 1));
+        root.addView(statusCard, new LinearLayout.LayoutParams(-1, 48));
+
+        TextView disclaimer = text("ДЕМОНСТРАЦИЯ • НЕ ПРИНИМАЕТ И НЕ ПОДТВЕРЖДАЕТ ПЛАТЕЖИ", 10, 0xffffc45c, true);
+        disclaimer.setGravity(Gravity.CENTER);
+        root.addView(disclaimer, new LinearLayout.LayoutParams(-1, 34));
     }
+
     private void showHome() {
-        base("Терминал");
-        TextView label = text("СУММА ДЕМО-ОПЕРАЦИИ", 13, 0xff9fb0c5, true); label.setGravity(Gravity.CENTER);
-        root.addView(label);
-        amountView = text(formatAmount(), 42, Color.WHITE, true); amountView.setGravity(Gravity.CENTER);
-        amountView.setPadding(0,18,0,18); root.addView(amountView, new LinearLayout.LayoutParams(-1,90));
-        keypad = column(); keypad.setBackgroundColor(panel);
-        String[][] keys = {{"1","2","3"},{"4","5","6"},{"7","8","9"},{"⌫","0","C"}};
+        base("Платёжный интерфейс — DEMO");
+        TextView name = text(terminalName, 13, muted, true);
+        name.setGravity(Gravity.CENTER);
+        root.addView(name, new LinearLayout.LayoutParams(-1, 28));
+
+        TextView label = text("СУММА ДЕМО-ОПЕРАЦИИ", 12, muted, true);
+        label.setGravity(Gravity.CENTER);
+        root.addView(label, new LinearLayout.LayoutParams(-1, 30));
+
+        amountView = text(formatAmount(), 40, Color.WHITE, true);
+        amountView.setGravity(Gravity.CENTER);
+        amountView.setPadding(0, 14, 0, 18);
+        root.addView(amountView, new LinearLayout.LayoutParams(-1, 82));
+
+        LinearLayout keyboard = column();
+        keyboard.setBackgroundColor(panel);
+        String[][] keys = {{"1", "2", "3"}, {"4", "5", "6"}, {"7", "8", "9"}, {"⌫", "0", "C"}};
         for (String[] line : keys) {
-            LinearLayout r = row();
-            for (String k : line) {
-                Button b = button(k, Color.rgb(38,54,76));
-                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0,58,1); p.setMargins(5,4,5,4);
-                r.addView(b,p); b.setOnClickListener(v -> press(k));
+            LinearLayout keyRow = row();
+            for (String key : line) {
+                Button b = button(key, panelLight);
+                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, 54, 1);
+                p.setMargins(4, 3, 4, 3);
+                keyRow.addView(b, p);
+                b.setOnClickListener(v -> press(key));
             }
-            keypad.addView(r);
+            keyboard.addView(keyRow);
         }
-        root.addView(keypad, new LinearLayout.LayoutParams(-1,270));
-        Button demo = button("СИМУЛИРОВАТЬ ОПЕРАЦИЮ", Color.rgb(22,139,110));
-        root.addView(demo, new LinearLayout.LayoutParams(-1,58));
-        demo.setOnClickListener(v -> {
-            if (!paired) { toast("Сначала подключите демо-ключ"); return; }
-            if (amount.isEmpty() || Long.parseLong(amount) == 0) { toast("Введите сумму больше нуля"); return; }
-            operations++; showReceipt();
+        root.addView(keyboard, new LinearLayout.LayoutParams(-1, 246));
+
+        Button demo = button("СИМУЛИРОВАТЬ ДЕМО-ОПЕРАЦИЮ", Color.rgb(18, 135, 105));
+        root.addView(demo, new LinearLayout.LayoutParams(-1, 54));
+        demo.setOnClickListener(v -> simulateOperation());
+
+        LinearLayout actions = row();
+        Button connect = button(paired ? "УПРАВЛЕНИЕ СВЯЗЬЮ" : "ПОДКЛЮЧИТЬ КЛЮЧ", Color.rgb(41, 61, 86));
+        Button settings = button("НАСТРОЙКИ", Color.rgb(41, 61, 86));
+        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, 50, 1);
+        half.setMargins(3, 5, 3, 5);
+        actions.addView(connect, half);
+        actions.addView(settings, half);
+        root.addView(actions);
+        connect.setOnClickListener(v -> {
+            if (paired) new AlertDialog.Builder(this).setTitle("Демо-соединение")
+                    .setMessage("Терминал подключён к SMART POS Key по локальной Wi-Fi сети. Облачного платёжного сервиса нет.")
+                    .setPositiveButton("Отключить", (d, w) -> disconnectSession())
+                    .setNegativeButton("Закрыть", null).show();
+            else showConnectDialog();
         });
-        Button pair = button("Подключение / настройки", Color.rgb(41,61,86));
-        root.addView(pair, new LinearLayout.LayoutParams(-1,52)); pair.setOnClickListener(v -> showConnect());
-        Button history = button("История демо-операций", Color.rgb(41,61,86));
-        root.addView(history, new LinearLayout.LayoutParams(-1,48)); history.setOnClickListener(v -> showHistory());
-        Button exit = button("ВЫХОД ИЗ ТЕРМИНАЛА", Color.rgb(105,49,61));
-        root.addView(exit, new LinearLayout.LayoutParams(-1,48)); exit.setOnClickListener(v -> showExit());
+        settings.setOnClickListener(v -> showSettings());
+
+        LinearLayout bottom = row();
+        Button historyButton = button("ИСТОРИЯ", panelLight);
+        Button exit = button("ВЫХОД", Color.rgb(105, 49, 61));
+        bottom.addView(historyButton, new LinearLayout.LayoutParams(0, 48, 1));
+        bottom.addView(exit, new LinearLayout.LayoutParams(0, 48, 1));
+        root.addView(bottom);
+        historyButton.setOnClickListener(v -> showHistory());
+        exit.setOnClickListener(v -> showExitPin());
     }
+
     private String formatAmount() {
-        if (amount.isEmpty()) return "0,00 ₽";
-        String s = amount.length() < 3 ? String.format(Locale.US, "%03d", Integer.parseInt(amount)) : amount;
-        return s.substring(0,s.length()-2) + "," + s.substring(s.length()-2) + " ₽";
+        long cents = 0;
+        try { if (!amount.isEmpty()) cents = Long.parseLong(amount); } catch (NumberFormatException ignored) { }
+        DecimalFormatSymbols symbols = new DecimalFormatSymbols(new Locale("ru", "RU"));
+        symbols.setGroupingSeparator(' ');
+        symbols.setDecimalSeparator(',');
+        DecimalFormat format = new DecimalFormat("#,##0.00", symbols);
+        return format.format(cents / 100.0d) + " ₽";
     }
-    private void press(String k) {
-        if (k.equals("C")) amount = "";
-        else if (k.equals("⌫")) { if (!amount.isEmpty()) amount = amount.substring(0,amount.length()-1); }
-        else if (amount.length() < 9) amount += k;
-        amountView.setText(formatAmount());
+
+    private void press(String key) {
+        feedback();
+        if ("C".equals(key)) amount = "";
+        else if ("⌫".equals(key)) {
+            if (!amount.isEmpty()) amount = amount.substring(0, amount.length() - 1);
+        } else if (amount.length() < 10) {
+            if (!"0".equals(key) || !amount.isEmpty()) amount += key;
+            else amount = "0";
+        }
+        if (amountView != null) amountView.setText(formatAmount());
     }
-    private void showConnect() {
-        LinearLayout box = column(); box.setBackgroundColor(panel);
-        EditText host = new EditText(this); host.setSingleLine(true); host.setHint("IP администратора, например 192.168.1.10"); host.setTextColor(Color.WHITE); host.setHintTextColor(0xff9fb0c5);
-        EditText code = new EditText(this); code.setSingleLine(true); code.setHint("Код из SMART POS Key"); code.setInputType(2); code.setTextColor(Color.WHITE); code.setHintTextColor(0xff9fb0c5);
-        box.addView(host); box.addView(code);
-        new AlertDialog.Builder(this).setTitle("Подключение к демо-ключу").setView(box)
-            .setPositiveButton("Подключить", (d,w) -> connect(host.getText().toString().trim(), code.getText().toString().trim()))
-            .setNegativeButton("Отмена", null).show();
-    }
-    private void connect(String host, String code) {
-        if (host.isEmpty() || code.length() < 4) { toast("Укажите IP и код"); return; }
-        toast("Подключение…");
-        new Thread(() -> {
-            boolean ok = false;
-            try (Socket s = new Socket()) {
-                s.connect(new java.net.InetSocketAddress(host,39821),3500); s.setSoTimeout(3500);
-                PrintWriter out = new PrintWriter(s.getOutputStream(),true);
-                BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream()));
-                out.println(code); ok = "DEMO_CONNECTED".equals(in.readLine());
+
+    private void feedback() {
+        if (soundEnabled) {
+            try {
+                ToneGenerator tone = new ToneGenerator(AudioManager.STREAM_MUSIC, 35);
+                tone.startTone(ToneGenerator.TONE_PROP_BEEP, 70);
+                handler.postDelayed(tone::release, 180);
             } catch (Exception ignored) { }
-            final boolean result = ok;
-            runOnUiThread(() -> { paired = result; showHome(); toast(result ? "Демо-ключ подтверждён" : "Не удалось подключиться. Проверьте IP, код и Wi-Fi"); });
-        }).start();
+        }
+        if (vibrationEnabled) {
+            try {
+                Vibrator vibrator = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+                if (vibrator != null && vibrator.hasVibrator()) {
+                    if (android.os.Build.VERSION.SDK_INT >= 26)
+                        vibrator.vibrate(VibrationEffect.createOneShot(22, VibrationEffect.DEFAULT_AMPLITUDE));
+                    else vibrator.vibrate(22);
+                }
+            } catch (Exception ignored) { }
+        }
     }
-    private void showReceipt() {
-        base("Демо-чек");
-        TextView paid = text("ОПЕРАЦИЯ СИМУЛИРОВАНА",22,mint,true); paid.setGravity(Gravity.CENTER); root.addView(paid);
-        addReceiptLine("Статус","ДЕМО • НЕ ОПЛАЧЕНО");
-        addReceiptLine("Кассир",cashier);
-        addReceiptLine("Сумма",formatAmount());
-        addReceiptLine("Операция",String.format(Locale.US,"DEMO-%06d",operations));
-        addReceiptLine("Дата",new SimpleDateFormat("dd.MM.yyyy HH:mm:ss",Locale.getDefault()).format(new Date()));
-        addReceiptLine("Терминал","SMART POS DEMO");
-        TextView warn = text("ЭТО НЕ ПОДТВЕРЖДЕНИЕ ОПЛАТЫ. ДЕНЬГИ НЕ СПИСЫВАЛИСЬ.",14,0xffffc45c,true);
-        warn.setGravity(Gravity.CENTER); warn.setPadding(0,24,0,24); root.addView(warn);
-        Button back = button("Вернуться к терминалу",Color.rgb(22,139,110)); root.addView(back,new LinearLayout.LayoutParams(-1,56)); back.setOnClickListener(v -> { amount=""; showHome(); });
+
+    private void simulateOperation() {
+        if (!paired || sessionOut == null) {
+            toast("Сначала подключите SMART POS Key");
+            return;
+        }
+        long cents;
+        try { cents = amount.isEmpty() ? 0 : Long.parseLong(amount); }
+        catch (NumberFormatException ex) { cents = 0; }
+        if (cents <= 0) {
+            toast("Введите сумму больше нуля");
+            return;
+        }
+        String id = "DEMO-" + new SimpleDateFormat("yyMMdd-HHmmss", Locale.US).format(new Date());
+        String date = new SimpleDateFormat("dd.MM.yyyy HH:mm:ss", new Locale("ru", "RU")).format(new Date());
+        String receipt = id + " | " + formatAmount() + " | " + cashier + " | " + date;
+        history.add(0, receipt);
+        while (history.size() > 50) history.remove(history.size() - 1);
+        saveHistory();
+        String payload = id + "|" + formatAmount() + "|" + cashier + "|" + date;
+        String encoded = Base64.encodeToString(payload.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+        sendToKey("DEMO_OP|" + encoded);
+        showReceipt(id, date);
     }
-    private void addReceiptLine(String k,String v) {
-        LinearLayout r = row(); TextView a=text(k,14,0xff9fb0c5,false), b=text(v,14,Color.WHITE,true);
-        r.addView(a,new LinearLayout.LayoutParams(0,48,1)); r.addView(b); root.addView(r);
+
+    private void showReceipt(String id, String date) {
+        String shownAmount = formatAmount();
+        base("Демо-квитанция");
+        LinearLayout receipt = column();
+        receipt.setBackgroundColor(Color.WHITE);
+        receipt.setPadding(20, 22, 20, 22);
+        TextView mark = text("DEMO • НЕ ЯВЛЯЕТСЯ ЧЕКОМ ОБ ОПЛАТЕ", 12, Color.rgb(160, 75, 20), true);
+        mark.setGravity(Gravity.CENTER);
+        receipt.addView(mark, new LinearLayout.LayoutParams(-1, 42));
+        TextView result = text("ОПЕРАЦИЯ СИМУЛИРОВАНА", 21, Color.rgb(20, 105, 80), true);
+        result.setGravity(Gravity.CENTER);
+        receipt.addView(result, new LinearLayout.LayoutParams(-1, 54));
+        addReceiptLine(receipt, "СТАТУС", "НЕ ОПЛАЧЕНО");
+        addReceiptLine(receipt, "СУММА", shownAmount);
+        addReceiptLine(receipt, "КАССИР", cashier);
+        addReceiptLine(receipt, "ТЕРМИНАЛ", terminalName);
+        addReceiptLine(receipt, "ДЕМО-НОМЕР", id);
+        addReceiptLine(receipt, "ДАТА", date);
+        TextView warning = text("ДЕНЬГИ НЕ СПИСЫВАЛИСЬ. БАНКОВСКАЯ АВТОРИЗАЦИЯ НЕ ВЫПОЛНЯЛАСЬ.", 13,
+                Color.rgb(155, 50, 34), true);
+        warning.setGravity(Gravity.CENTER);
+        warning.setPadding(0, 22, 0, 10);
+        receipt.addView(warning);
+        root.addView(receipt, new LinearLayout.LayoutParams(-1, -2));
+
+        Button copy = button("КОПИРОВАТЬ ДЕМО-КВИТАНЦИЮ", panelLight);
+        root.addView(copy, new LinearLayout.LayoutParams(-1, 50));
+        copy.setOnClickListener(v -> {
+            String full = "DEMO — НЕ ОПЛАЧЕНО\n" + id + "\nСумма: " + shownAmount
+                    + "\nКассир: " + cashier + "\nТерминал: " + terminalName + "\n" + date
+                    + "\nДеньги не списывались.";
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(ClipData.newPlainText("Демо-квитанция", full));
+            toast("Скопирована демо-квитанция");
+        });
+        Button back = button("НОВАЯ ДЕМО-ОПЕРАЦИЯ", Color.rgb(18, 135, 105));
+        root.addView(back, new LinearLayout.LayoutParams(-1, 52));
+        back.setOnClickListener(v -> { amount = ""; showHome(); });
     }
-    private void showHistory() { new AlertDialog.Builder(this).setTitle("История").setMessage("Демо-операций в этой сессии: "+operations+"\nРеальные платежи не выполнялись.").setPositiveButton("ОК",null).show(); }
-    private void showExit() {
-        EditText pin = new EditText(this); pin.setInputType(2); pin.setHint("Введите код выхода"); pin.setSingleLine(true);
-        new AlertDialog.Builder(this).setTitle("Защищённый выход").setMessage("Демо-PIN выхода: 1234").setView(pin)
-            .setPositiveButton("Выйти", (d,w) -> { if ("1234".equals(pin.getText().toString())) { paired=false; finish(); } else toast("Неверный код"); })
-            .setNegativeButton("Отмена",null).show();
+
+    private void addReceiptLine(LinearLayout card, String key, String value) {
+        TextView line = text(key + "    " + value, 14, Color.rgb(30, 43, 58), false);
+        line.setPadding(0, 9, 0, 9);
+        card.addView(line);
     }
-    private void toast(String s) { Toast.makeText(this,s,Toast.LENGTH_SHORT).show(); }
+
+    private void showHistory() {
+        base("История демо-операций");
+        if (history.isEmpty()) {
+            TextView empty = text("Пока нет демонстрационных операций.", 15, muted, false);
+            empty.setGravity(Gravity.CENTER);
+            root.addView(empty, new LinearLayout.LayoutParams(-1, 100));
+        } else {
+            for (String item : history) {
+                TextView line = text(item, 13, Color.WHITE, false);
+                line.setPadding(12, 12, 12, 12);
+                line.setBackgroundColor(panel);
+                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+                p.setMargins(0, 3, 0, 3);
+                root.addView(line, p);
+            }
+        }
+        Button back = button("НАЗАД", panelLight);
+        root.addView(back, new LinearLayout.LayoutParams(-1, 50));
+        back.setOnClickListener(v -> showHome());
+    }
+
+    private void loadHistory() {
+        history.clear();
+        String raw = prefs.getString("history", "");
+        if (!raw.isEmpty()) {
+            try {
+                org.json.JSONArray arr = new org.json.JSONArray(raw);
+                for (int i = 0; i < arr.length() && i < 50; i++) history.add(arr.getString(i));
+            } catch (Exception ignored) { history.clear(); }
+        }
+    }
+
+    private void saveHistory() {
+        org.json.JSONArray arr = new org.json.JSONArray();
+        for (String entry : history) arr.put(entry);
+        prefs.edit().putString("history", arr.toString()).apply();
+    }
+
+    private void showSettings() {
+        base("Настройки терминала");
+        TextView title = text("ПАРАМЕТРЫ ДЕМО-ПРИЛОЖЕНИЯ", 12, mint, true);
+        root.addView(title, new LinearLayout.LayoutParams(-1, 35));
+
+        Switch sound = new Switch(this);
+        sound.setText("Звук нажатий");
+        sound.setTextColor(Color.WHITE);
+        sound.setChecked(soundEnabled);
+        root.addView(sound, new LinearLayout.LayoutParams(-1, 54));
+        sound.setOnCheckedChangeListener((v, checked) -> {
+            soundEnabled = checked; prefs.edit().putBoolean("sound", checked).apply();
+        });
+
+        Switch vibration = new Switch(this);
+        vibration.setText("Виброотклик");
+        vibration.setTextColor(Color.WHITE);
+        vibration.setChecked(vibrationEnabled);
+        root.addView(vibration, new LinearLayout.LayoutParams(-1, 54));
+        vibration.setOnCheckedChangeListener((v, checked) -> {
+            vibrationEnabled = checked; prefs.edit().putBoolean("vibration", checked).apply();
+        });
+
+        TextView cashierLabel = text("Имя кассира для демо-квитанций", 13, muted, true);
+        root.addView(cashierLabel);
+        EditText cashierInput = new EditText(this);
+        cashierInput.setSingleLine(true);
+        cashierInput.setText(cashier);
+        cashierInput.setTextColor(Color.WHITE);
+        cashierInput.setHintTextColor(muted);
+        root.addView(cashierInput, new LinearLayout.LayoutParams(-1, 52));
+
+        TextView terminalLabel = text("Название терминала", 13, muted, true);
+        root.addView(terminalLabel);
+        EditText terminalInput = new EditText(this);
+        terminalInput.setSingleLine(true);
+        terminalInput.setText(terminalName);
+        terminalInput.setTextColor(Color.WHITE);
+        root.addView(terminalInput, new LinearLayout.LayoutParams(-1, 52));
+
+        Button save = button("СОХРАНИТЬ НАСТРОЙКИ", Color.rgb(18, 135, 105));
+        root.addView(save, new LinearLayout.LayoutParams(-1, 52));
+        save.setOnClickListener(v -> {
+            String c = cashierInput.getText().toString().trim();
+            String t = terminalInput.getText().toString().trim();
+            cashier = c.isEmpty() ? "Демо-кассир" : c.substring(0, Math.min(c.length(), 40));
+            terminalName = t.isEmpty() ? "SMART POS DEMO" : t.substring(0, Math.min(t.length(), 40));
+            prefs.edit().putString("cashier", cashier).putString("terminal_name", terminalName).apply();
+            toast("Настройки сохранены");
+            showHome();
+        });
+
+        Button clear = button("ОЧИСТИТЬ ИСТОРИЮ", Color.rgb(105, 49, 61));
+        root.addView(clear, new LinearLayout.LayoutParams(-1, 50));
+        clear.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("Очистить историю?")
+                .setMessage("Будут удалены только локальные демонстрационные записи.")
+                .setPositiveButton("Очистить", (d, w) -> {
+                    history.clear(); saveHistory(); toast("История очищена"); showSettings();
+                }).setNegativeButton("Отмена", null).show());
+
+        TextView info = text("Сетевой режим: локальная Wi-Fi сеть. Это не облачный банк и не платёжный сервис.", 12, 0xffffc45c, false);
+        info.setPadding(0, 20, 0, 16);
+        root.addView(info);
+        Button back = button("НАЗАД", panelLight);
+        root.addView(back, new LinearLayout.LayoutParams(-1, 48));
+        back.setOnClickListener(v -> showHome());
+    }
+
+    private void showConnectDialog() {
+        final StringBuilder host = new StringBuilder();
+        final StringBuilder code = new StringBuilder();
+        final int[] active = {0};
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(20, 16, 20, 10);
+        TextView hint = text("Терминал и SMART POS Key должны быть в одной доверенной Wi-Fi сети.", 13, muted, false);
+        box.addView(hint);
+        TextView hostView = text("IP АДМИНИСТРАТОРА: ", 15, Color.WHITE, true);
+        hostView.setPadding(0, 10, 0, 8);
+        box.addView(hostView);
+        TextView codeView = text("КОД ПОДКЛЮЧЕНИЯ: ", 15, mint, true);
+        codeView.setPadding(0, 8, 0, 12);
+        box.addView(codeView);
+        LinearLayout tabs = row();
+        Button hostTab = button("ВВОД IP", panelLight);
+        Button codeTab = button("ВВОД КОДА", Color.rgb(18, 110, 91));
+        tabs.addView(hostTab, new LinearLayout.LayoutParams(0, 46, 1));
+        tabs.addView(codeTab, new LinearLayout.LayoutParams(0, 46, 1));
+        box.addView(tabs);
+        LinearLayout keys = new LinearLayout(this);
+        keys.setOrientation(LinearLayout.VERTICAL);
+        String[][] layout = {{"1", "2", "3"}, {"4", "5", "6"}, {"7", "8", "9"}, {".", "0", "⌫"}, {"C", "Готово", "—"}};
+        for (String[] line : layout) {
+            LinearLayout r = row();
+            for (String key : line) {
+                Button b = button(key, panelLight);
+                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, 43, 1);
+                p.setMargins(3, 3, 3, 3);
+                r.addView(b, p);
+                b.setOnClickListener(v -> {
+                    StringBuilder target = active[0] == 0 ? host : code;
+                    int max = active[0] == 0 ? 15 : 6;
+                    if ("Готово".equals(key) || "—".equals(key)) return;
+                    if ("C".equals(key)) target.setLength(0);
+                    else if ("⌫".equals(key)) { if (target.length() > 0) target.deleteCharAt(target.length() - 1); }
+                    else if (".".equals(key)) {
+                        if (active[0] == 0 && target.length() < max && (target.length() == 0 || target.charAt(target.length()-1) != '.')) target.append('.');
+                    } else if (target.length() < max) target.append(key);
+                    hostView.setText("IP АДМИНИСТРАТОРА: " + host);
+                    codeView.setText("КОД ПОДКЛЮЧЕНИЯ: " + code);
+                });
+            }
+            keys.addView(r);
+        }
+        box.addView(keys);
+        hostTab.setOnClickListener(v -> active[0] = 0);
+        codeTab.setOnClickListener(v -> active[0] = 1);
+
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Локальное подключение")
+                .setView(box).setNegativeButton("Отмена", null).setPositiveButton("Подключить", null).create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String ip = host.toString();
+            String pairingCode = code.toString();
+            if (!isValidIpv4(ip) || pairingCode.length() != 6) {
+                toast("Введите корректный IPv4 и шестизначный код");
+                return;
+            }
+            dialog.dismiss();
+            connectToKey(ip, pairingCode);
+        }));
+        dialog.show();
+    }
+
+    private boolean isValidIpv4(String ip) {
+        String[] parts = ip.split("\\.", -1);
+        if (parts.length != 4) return false;
+        for (String part : parts) {
+            if (part.isEmpty() || part.length() > 3) return false;
+            try { int n = Integer.parseInt(part); if (n < 0 || n > 255) return false; }
+            catch (NumberFormatException e) { return false; }
+        }
+        return true;
+    }
+
+    private void connectToKey(String ip, String code) {
+        toast("Подключение к демо-ключу…");
+        new Thread(() -> {
+            Socket socket = new Socket();
+            try {
+                socket.connect(new InetSocketAddress(ip, PORT), 5000);
+                socket.setSoTimeout(8000);
+                BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
+                PrintWriter out = new PrintWriter(socket.getOutputStream(), true);
+                String challenge = in.readLine();
+                if (challenge == null || !challenge.startsWith("CHALLENGE:")) throw new Exception("Неверный ответ сервера");
+                String nonce = challenge.substring("CHALLENGE:".length());
+                out.println(hmac(code, nonce));
+                String response = in.readLine();
+                if (!"PAIRED".equals(response)) throw new Exception("Код отклонён или истёк");
+                socket.setSoTimeout(0);
+                sessionSocket = socket;
+                sessionOut = out;
+                paired = true;
+                handler.post(() -> {
+                    showHome();
+                    toast("Демо-ключ подтверждён по локальной сети");
+                    handler.removeCallbacks(heartbeat);
+                    handler.postDelayed(heartbeat, 12000);
+                });
+                BufferedReader monitor = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
+                String line;
+                while ((line = monitor.readLine()) != null) {
+                    if ("PONG".equals(line)) {
+                        // Keepalive response; no personal or payment data is exchanged.
+                    } else if ("DISCONNECT".equals(line)) {
+                        break;
+                    }
+                }
+            } catch (Exception e) {
+                closeQuietly(socket);
+                handler.post(() -> toast("Подключение не выполнено: " + safeMessage(e)));
+            } finally {
+                if (sessionSocket == socket) {
+                    sessionSocket = null;
+                    sessionOut = null;
+                    paired = false;
+                    handler.post(() -> { handler.removeCallbacks(heartbeat); showHome(); toast("Связь с демо-ключом потеряна"); });
+                }
+            }
+        }, "smart-pos-pairing").start();
+    }
+
+    private String hmac(String code, String nonce) throws Exception {
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(code.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        byte[] digest = mac.doFinal(nonce.getBytes(StandardCharsets.UTF_8));
+        StringBuilder hex = new StringBuilder();
+        for (byte b : digest) hex.append(String.format(Locale.US, "%02x", b & 0xff));
+        return hex.toString();
+    }
+
+    private void sendToKey(String message) {
+        PrintWriter out = sessionOut;
+        if (out != null && paired) {
+            synchronized (out) {
+                out.println(message);
+                if (out.checkError()) handler.post(this::disconnectSession);
+            }
+        }
+    }
+
+    private void disconnectSession() {
+        paired = false;
+        handler.removeCallbacks(heartbeat);
+        Socket s = sessionSocket;
+        sessionSocket = null;
+        sessionOut = null;
+        closeQuietly(s);
+        showHome();
+        toast("Демо-соединение закрыто");
+    }
+
+    private void showExitPin() {
+        showNumericDialog("Введите демо-PIN выхода", 4, value -> {
+            if ("1234".equals(value)) {
+                disconnectSession();
+                finish();
+            } else toast("Неверный PIN");
+        });
+    }
+
+    private interface InputCallback { void onInput(String value); }
+
+    private void showNumericDialog(String title, int maxLength, InputCallback callback) {
+        final StringBuilder value = new StringBuilder();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(20, 12, 20, 12);
+        TextView display = text("•".repeat(0), 28, mint, true);
+        display.setGravity(Gravity.CENTER);
+        display.setPadding(0, 8, 0, 16);
+        box.addView(display, new LinearLayout.LayoutParams(-1, 56));
+        String[][] layout = {{"1", "2", "3"}, {"4", "5", "6"}, {"7", "8", "9"}, {"⌫", "0", "C"}};
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(title).setView(box)
+                .setNegativeButton("Отмена", null).setPositiveButton("Подтвердить", null).create();
+        for (String[] line : layout) {
+            LinearLayout r = row();
+            for (String key : line) {
+                Button b = button(key, panelLight);
+                r.addView(b, new LinearLayout.LayoutParams(0, 48, 1));
+                b.setOnClickListener(v -> {
+                    feedback();
+                    if ("C".equals(key)) value.setLength(0);
+                    else if ("⌫".equals(key)) { if (value.length() > 0) value.deleteCharAt(value.length()-1); }
+                    else if (value.length() < maxLength) value.append(key);
+                    display.setText("● ".repeat(value.length()));
+                });
+            }
+            box.addView(r);
+        }
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (value.length() != maxLength) { toast("Введите все цифры"); return; }
+            String result = value.toString();
+            dialog.dismiss();
+            callback.onInput(result);
+        }));
+        dialog.show();
+    }
+
+    private void toast(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+    }
+
+    private String safeMessage(Exception e) {
+        String m = e.getMessage();
+        return m == null || m.trim().isEmpty() ? "проверьте IP, код и Wi-Fi" : m;
+    }
+
+    private void closeQuietly(Socket s) {
+        if (s != null) try { s.close(); } catch (Exception ignored) { }
+    }
+
+    @Override protected void onDestroy() {
+        handler.removeCallbacks(heartbeat);
+        closeQuietly(sessionSocket);
+        super.onDestroy();
+    }
 }
