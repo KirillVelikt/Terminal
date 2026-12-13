@@ -368,8 +368,12 @@ public class MainActivity extends Activity {
                 valid = MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),
                         supplied.trim().toLowerCase(Locale.US).getBytes(StandardCharsets.UTF_8));
             }
-            if (!valid || !sessionActive.compareAndSet(false, true) || !running) {
+            if (!valid || !running) {
                 out.println("DENIED");
+                return;
+            }
+            if (!sessionActive.compareAndSet(false, true)) {
+                out.println("BUSY");
                 return;
             }
 
