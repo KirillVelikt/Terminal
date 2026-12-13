@@ -224,7 +224,7 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
     }
 
     @Override public void onBackPressed() {
-        if (root != null && amountView != null && isFinishing() == false) {
+        if (root != null && !isFinishing()) {
             showExitPin();
         } else {
             super.onBackPressed();
@@ -239,6 +239,36 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
     }
 
     private void showHome() {
+        if (!paired) {
+            showActivation();
+            return;
+        }
+        showTerminalHome();
+    }
+
+    private void showActivation() {
+        base("Активация терминала");
+        TextView title = text("ДОСТУП ЗАКРЫТ ДО СОПРЯЖЕНИЯ", 17, Color.WHITE, true);
+        title.setGravity(Gravity.CENTER);
+        root.addView(title, new LinearLayout.LayoutParams(-1, 58));
+        TextView description = text("Для запуска демо-терминала подключитесь к приложению SMART POS Key на втором устройстве. Оба телефона должны находиться в одной доверенной Wi-Fi сети.", 14, muted, false);
+        description.setPadding(10, 12, 10, 20);
+        root.addView(description, new LinearLayout.LayoutParams(-1, -2));
+        Button connect = button("ПОДКЛЮЧИТЬ SMART POS KEY", Color.rgb(18, 135, 105));
+        root.addView(connect, new LinearLayout.LayoutParams(-1, 58));
+        connect.setOnClickListener(v -> showConnectDialog());
+        Button settings = button("НАСТРОЙКИ", panelLight);
+        root.addView(settings, new LinearLayout.LayoutParams(-1, 50));
+        settings.setOnClickListener(v -> showSettings());
+        Button exit = button("ВЫХОД ИЗ ПРИЛОЖЕНИЯ", Color.rgb(105, 49, 61));
+        root.addView(exit, new LinearLayout.LayoutParams(-1, 50));
+        exit.setOnClickListener(v -> showExitPin());
+        TextView footer = text("Пока ключ не подтвердит код, ввод суммы и демо-операции недоступны.", 12, 0xffffc45c, false);
+        footer.setPadding(4, 18, 4, 8);
+        root.addView(footer);
+    }
+
+    private void showTerminalHome() {
         base("Платёжный интерфейс — DEMO");
         TextView name = text(terminalName, 13, muted, true);
         name.setGravity(Gravity.CENTER);
