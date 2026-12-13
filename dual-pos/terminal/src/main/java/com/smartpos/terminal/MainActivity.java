@@ -210,6 +210,7 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
             try {
                 nfcAdapter.enableReaderMode(this, this,
                         NfcAdapter.FLAG_READER_NFC_A | NfcAdapter.FLAG_READER_NFC_B
+                                | NfcAdapter.FLAG_READER_NFC_F | NfcAdapter.FLAG_READER_NFC_V
                                 | NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK,
                         null);
             } catch (Exception e) { Log.w("SMART_POS_TERMINAL", "NFC reader mode could not be enabled", e); }
@@ -557,51 +558,75 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
         final int[] active = {0};
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(20, 16, 20, 10);
-        TextView hint = text("Терминал и SMART POS Key должны быть в одной доверенной Wi-Fi сети.", 13, muted, false);
+        box.setPadding(16, 10, 16, 8);
+
+        TextView hint = text("Оба устройства должны быть подключены к одной доверенной Wi-Fi сети.", 12, muted, false);
         box.addView(hint);
-        TextView hostView = text("IP АДМИНИСТРАТОРА: ", 15, Color.WHITE, true);
-        hostView.setPadding(0, 10, 0, 8);
+        TextView hostView = text("IP АДМИНИСТРАТОРА: —", 14, Color.WHITE, true);
+        hostView.setPadding(0, 10, 0, 4);
         box.addView(hostView);
-        TextView codeView = text("КОД ПОДКЛЮЧЕНИЯ: ", 15, mint, true);
-        codeView.setPadding(0, 8, 0, 12);
+        TextView codeView = text("ОДНОРАЗОВЫЙ КОД: —", 14, mint, true);
+        codeView.setPadding(0, 4, 0, 10);
         box.addView(codeView);
+
         LinearLayout tabs = row();
         Button hostTab = button("ВВОД IP", panelLight);
-        Button codeTab = button("ВВОД КОДА", Color.rgb(18, 110, 91));
-        tabs.addView(hostTab, new LinearLayout.LayoutParams(0, 46, 1));
-        tabs.addView(codeTab, new LinearLayout.LayoutParams(0, 46, 1));
+        Button codeTab = button("ВВОД КОДА", panelLight);
+        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, 44, 1);
+        half.setMargins(3, 3, 3, 3);
+        tabs.addView(hostTab, half);
+        tabs.addView(codeTab, half);
         box.addView(tabs);
+
+        Runnable refreshTabs = () -> {
+            hostTab.setBackgroundTintList(android.content.res.ColorStateList.valueOf(active[0] == 0 ? mint : panelLight));
+            codeTab.setBackgroundTintList(android.content.res.ColorStateList.valueOf(active[0] == 1 ? mint : panelLight));
+            hostTab.setTextColor(active[0] == 0 ? bg : Color.WHITE);
+            codeTab.setTextColor(active[0] == 1 ? bg : Color.WHITE);
+        };
+        hostTab.setOnClickListener(v -> { active[0] = 0; refreshTabs.run(); });
+        codeTab.setOnClickListener(v -> { active[0] = 1; refreshTabs.run(); });
+        refreshTabs.run();
+
         LinearLayout keys = new LinearLayout(this);
         keys.setOrientation(LinearLayout.VERTICAL);
-        String[][] layout = {{"1", "2", "3"}, {"4", "5", "6"}, {"7", "8", "9"}, {".", "0", "⌫"}, {"C", "Готово", "—"}};
+        String[][] layout = {{"1", "2", "3"}, {"4", "5", "6"}, {"7", "8", "9"}, {".", "0", "⌫"}};
         for (String[] line : layout) {
             LinearLayout r = row();
             for (String key : line) {
                 Button b = button(key, panelLight);
-                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, 43, 1);
+                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, 46, 1);
                 p.setMargins(3, 3, 3, 3);
                 r.addView(b, p);
                 b.setOnClickListener(v -> {
                     StringBuilder target = active[0] == 0 ? host : code;
                     int max = active[0] == 0 ? 15 : 6;
-                    if ("Готово".equals(key) || "—".equals(key)) return;
-                    if ("C".equals(key)) target.setLength(0);
-                    else if ("⌫".equals(key)) { if (target.length() > 0) target.deleteCharAt(target.length() - 1); }
-                    else if (".".equals(key)) {
-                        if (active[0] == 0 && target.length() < max && (target.length() == 0 || target.charAt(target.length()-1) != '.')) target.append('.');
-                    } else if (target.length() < max) target.append(key);
-                    hostView.setText("IP АДМИНИСТРАТОРА: " + host);
-                    codeView.setText("КОД ПОДКЛЮЧЕНИЯ: " + code);
+                    if ("⌫".equals(key)) {
+                        if (target.length() > 0) target.deleteCharAt(target.length() - 1);
+                    } else if (".".equals(key)) {
+                        if (active[0] == 0 && target.length() < max
+                                && (target.length() == 0 || target.charAt(target.length() - 1) != '.')) target.append('.');
+                    } else if (target.length() < max) {
+                        target.append(key);
+                    }
+                    hostView.setText("IP АДМИНИСТРАТОРА: " + (host.length() == 0 ? "—" : host));
+                    codeView.setText("ОДНОРАЗОВЫЙ КОД: " + (code.length() == 0 ? "—" : mask(code.length())));
+                    feedback();
                 });
             }
             keys.addView(r);
         }
         box.addView(keys);
-        hostTab.setOnClickListener(v -> active[0] = 0);
-        codeTab.setOnClickListener(v -> active[0] = 1);
 
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Локальное подключение")
+        Button clear = button("ОЧИСТИТЬ АКТИВНОЕ ПОЛЕ", panelLight);
+        box.addView(clear, new LinearLayout.LayoutParams(-1, 44));
+        clear.setOnClickListener(v -> {
+            (active[0] == 0 ? host : code).setLength(0);
+            hostView.setText("IP АДМИНИСТРАТОРА: " + (host.length() == 0 ? "—" : host));
+            codeView.setText("ОДНОРАЗОВЫЙ КОД: " + (code.length() == 0 ? "—" : mask(code.length())));
+        });
+
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Подключение к SMART POS Key")
                 .setView(box).setNegativeButton("Отмена", null).setPositiveButton("Подключить", null).create();
         dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String ip = host.toString();
