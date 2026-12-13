@@ -539,9 +539,8 @@ public class MainActivity extends Activity {
                     handler.removeCallbacks(heartbeat);
                     handler.postDelayed(heartbeat, 12000);
                 });
-                BufferedReader monitor = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
                 String line;
-                while ((line = monitor.readLine()) != null) {
+                while ((line = in.readLine()) != null) {
                     if ("PONG".equals(line)) {
                         // Keepalive response; no personal or payment data is exchanged.
                     } else if ("DISCONNECT".equals(line)) {
@@ -608,7 +607,7 @@ public class MainActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(20, 12, 20, 12);
-        TextView display = text("•".repeat(0), 28, mint, true);
+        TextView display = text("", 28, mint, true);
         display.setGravity(Gravity.CENTER);
         display.setPadding(0, 8, 0, 16);
         box.addView(display, new LinearLayout.LayoutParams(-1, 56));
@@ -625,7 +624,7 @@ public class MainActivity extends Activity {
                     if ("C".equals(key)) value.setLength(0);
                     else if ("⌫".equals(key)) { if (value.length() > 0) value.deleteCharAt(value.length()-1); }
                     else if (value.length() < maxLength) value.append(key);
-                    display.setText("● ".repeat(value.length()));
+                    display.setText(mask(value.length()));
                 });
             }
             box.addView(r);
