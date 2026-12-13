@@ -60,6 +60,7 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
     private TextView nfcStatusView;
     private NfcAdapter nfcAdapter;
     private volatile String nfcLastEvent = "";
+    private volatile long nfcLastEventAt = 0L;
     private String amount = "";
     private String cashier = "Демо-кассир";
     private String terminalName = "SMART POS DEMO";
@@ -171,15 +172,15 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
     private int nfcStatusColor() {
         if (nfcAdapter == null) return 0xffffc45c;
         if (!nfcAdapter.isEnabled()) return 0xffffc45c;
-        return nfcLastEvent.isEmpty() ? muted : mint;
+        return nfcLastEvent.isEmpty() || System.currentTimeMillis() - nfcLastEventAt > 6000L ? muted : mint;
     }
 
     private String nfcStatusText() {
         if (nfcAdapter == null) return "NFC: ЭТО УСТРОЙСТВО НЕ ПОДДЕРЖИВАЕТ NFC";
         if (!nfcAdapter.isEnabled()) return "NFC ВЫКЛЮЧЕН • ВКЛЮЧИТЕ ЕГО В НАСТРОЙКАХ ANDROID";
-        return nfcLastEvent.isEmpty()
-                ? "NFC ГОТОВ • ОЖИДАНИЕ БЕСКОНТАКТНОГО ОБЪЕКТА"
-                : nfcLastEvent;
+        if (nfcLastEvent.isEmpty() || System.currentTimeMillis() - nfcLastEventAt > 6000L)
+            return "NFC ГОТОВ • ОЖИДАНИЕ БЕСКОНТАКТНОГО ОБЪЕКТА";
+        return nfcLastEvent;
     }
 
     @Override public void onTagDiscovered(Tag tag) {
@@ -191,6 +192,7 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
         }
         nfcLastEvent = "NFC-ОБЪЕКТ ОБНАРУЖЕН • " + technologies
                 + " • ДАННЫЕ НЕ ЧИТАЛИСЬ";
+        nfcLastEventAt = System.currentTimeMillis();
         runOnUiThread(() -> {
             if (nfcStatusView != null) {
                 nfcStatusView.setText(nfcStatusText());
@@ -218,6 +220,14 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
             try { nfcAdapter.disableReaderMode(this); } catch (Exception ignored) { }
         }
         super.onPause();
+    }
+
+    @Override public void onBackPressed() {
+        if (root != null && amountView != null && isFinishing() == false) {
+            showExitPin();
+        } else {
+            super.onBackPressed();
+        }
     }
 
     private void refreshNfcStatus() {
