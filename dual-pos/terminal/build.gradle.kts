@@ -6,7 +6,7 @@ android {
         applicationId = "com.smartpos.terminal"
         minSdk = 23
         targetSdk = 28
-        versionCode = 2
-        versionName = "2.0-demo"
+        versionCode = 3
+        versionName = "2.1-demo"
     }
 }
