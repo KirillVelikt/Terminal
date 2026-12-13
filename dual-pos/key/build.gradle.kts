@@ -10,3 +10,7 @@ android {
         versionName = "2.2-demo"
     }
 }
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+}
