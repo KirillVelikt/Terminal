@@ -27,6 +27,13 @@ The separate project in [dual-pos](dual-pos/) contains two independent Android a
 Pairing is limited to a one-time code over a local Wi-Fi network that the user controls. The apps do not scan networks. All operations and receipts are simulation-only; receipts are visibly marked as not paid.
 
 
-## SMART POS Dual Demo 2.1
+## SMART POS Dual Demo 2.2
 
-The latest two-app demonstration is in [dual-pos](dual-pos/README.md). It contains two separate Android apps, local one-time network pairing with HMAC challenge-response, built-in numeric input, optional safe NFC-object detection, configurable terminal settings, persisted local demo history, and explicit non-payment receipts. Use the **SMART POS Dual APKs (Build)** GitHub Actions workflow to build both APKs as separate artifacts.
+The current project in [dual-pos](dual-pos/README.md) provides two separate, clearly branded demo Android apps:
+
+- **SMART POS Terminal (DEMO)** — built-in keypad, local pairing, NFC object detection without reading card data, settings, history and non-payment demo receipts.
+- **SMART POS Key (DEMO)** — admin PIN, local Wi-Fi IP display, expiring one-time pairing code, HMAC challenge-response, rate limits and event journal.
+
+Both APKs are built by the **SMART POS Dual APKs (Release build)** workflow. It performs a clean Android build, runs unit-test tasks and verifies APK signatures. Download the two separate artifacts from the successful run. See [setup and limitations](dual-pos/README.md).
+
+This is a local-network simulator, not a cloud payment service. It does not connect to banks, process payments or issue proof of payment. Each receipt is marked **DEMO — NOT PAID**.
