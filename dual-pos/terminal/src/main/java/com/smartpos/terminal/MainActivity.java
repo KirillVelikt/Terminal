@@ -602,6 +602,12 @@ public class MainActivity extends Activity {
 
     private interface InputCallback { void onInput(String value); }
 
+    private String mask(int length) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < length; i++) out.append("● ");
+        return out.toString();
+    }
+
     private void showNumericDialog(String title, int maxLength, InputCallback callback) {
         final StringBuilder value = new StringBuilder();
         LinearLayout box = new LinearLayout(this);
