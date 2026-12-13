@@ -44,6 +44,7 @@ import java.util.Locale;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import android.util.Base64;
+import android.util.Log;
 
 public class MainActivity extends Activity implements NfcAdapter.ReaderCallback {
     private static final int PORT = 39821;
@@ -211,14 +212,14 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
                         NfcAdapter.FLAG_READER_NFC_A | NfcAdapter.FLAG_READER_NFC_B
                                 | NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK,
                         null);
-            } catch (Exception ignored) { }
+            } catch (Exception e) { Log.w("SMART_POS_TERMINAL", "NFC reader mode could not be enabled", e); }
         }
         refreshNfcStatus();
     }
 
     @Override protected void onPause() {
         if (nfcAdapter != null) {
-            try { nfcAdapter.disableReaderMode(this); } catch (Exception ignored) { }
+            try { nfcAdapter.disableReaderMode(this); } catch (Exception e) { Log.w("SMART_POS_TERMINAL", "NFC reader mode could not be disabled", e); }
         }
         super.onPause();
     }
@@ -333,7 +334,7 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
 
     private String formatAmount() {
         long cents = 0;
-        try { if (!amount.isEmpty()) cents = Long.parseLong(amount); } catch (NumberFormatException ignored) { }
+        try { if (!amount.isEmpty()) cents = Long.parseLong(amount); } catch (NumberFormatException e) { cents = 0L; }
         DecimalFormatSymbols symbols = new DecimalFormatSymbols(new Locale("ru", "RU"));
         symbols.setGroupingSeparator(' ');
         symbols.setDecimalSeparator(',');
@@ -359,7 +360,7 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
                 ToneGenerator tone = new ToneGenerator(AudioManager.STREAM_MUSIC, 35);
                 tone.startTone(ToneGenerator.TONE_PROP_BEEP, 70);
                 handler.postDelayed(tone::release, 180);
-            } catch (Exception ignored) { }
+            } catch (Exception e) { Log.w("SMART_POS_TERMINAL", "Button sound could not be played", e); }
         }
         if (vibrationEnabled) {
             try {
@@ -369,7 +370,7 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
                         vibrator.vibrate(VibrationEffect.createOneShot(22, VibrationEffect.DEFAULT_AMPLITUDE));
                     else vibrator.vibrate(22);
                 }
-            } catch (Exception ignored) { }
+            } catch (Exception e) { Log.w("SMART_POS_TERMINAL", "Vibration feedback failed", e); }
         }
     }
 
@@ -766,7 +767,7 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
     }
 
     private void closeQuietly(Socket s) {
-        if (s != null) try { s.close(); } catch (Exception ignored) { }
+        if (s != null) try { s.close(); } catch (Exception e) { Log.w("SMART_POS_TERMINAL", "Socket cleanup failed", e); }
     }
 
     @Override protected void onDestroy() {
