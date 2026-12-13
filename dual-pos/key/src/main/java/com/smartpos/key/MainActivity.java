@@ -3,6 +3,8 @@ package com.smartpos.key;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.ConnectivityManager;
@@ -24,6 +26,7 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.io.PrintWriter;
 import java.net.Inet4Address;
+import java.net.InetSocketAddress;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -35,6 +38,7 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.Locale;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -54,7 +58,10 @@ public class MainActivity extends Activity {
     private final SecureRandom secureRandom = new SecureRandom();
     private final AtomicBoolean sessionActive = new AtomicBoolean(false);
     private final AtomicInteger failedAttempts = new AtomicInteger(0);
+    private final Semaphore clientSlots = new Semaphore(3);
     private final ArrayList<String> operations = new ArrayList<>();
+    private android.content.SharedPreferences prefs;
+    private volatile long authBlockedUntil = 0L;
     private LinearLayout root;
     private TextView codeView;
     private TextView statusView;
@@ -76,6 +83,8 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        prefs = getSharedPreferences("smart_pos_key_demo", MODE_PRIVATE);
+        loadOperations();
         styleSystemBars();
         showLogin();
     }
@@ -220,8 +229,23 @@ public class MainActivity extends Activity {
         root.addView(generate, new LinearLayout.LayoutParams(-1, 54));
         generate.setOnClickListener(v -> {
             if (sessionActive.get()) { toast("Сначала отключите текущий терминал"); return; }
+            if (System.currentTimeMillis() < authBlockedUntil) { toast("Защита от перебора активна. Подождите минуту."); return; }
             generateCode();
             updateAdminStatus();
+        });
+
+        LinearLayout copyRow = row();
+        Button copyIp = button("КОПИРОВАТЬ IP", panelLight);
+        Button copyCode = button("КОПИРОВАТЬ КОД", panelLight);
+        LinearLayout.LayoutParams copyHalf = new LinearLayout.LayoutParams(0, 48, 1);
+        copyHalf.setMargins(3, 4, 3, 4);
+        copyRow.addView(copyIp, copyHalf);
+        copyRow.addView(copyCode, copyHalf);
+        root.addView(copyRow);
+        copyIp.setOnClickListener(v -> copyText("IP SMART POS Key", localIp()));
+        copyCode.setOnClickListener(v -> {
+            if (displayCode().contains("•")) toast("Сначала создайте действующий код");
+            else copyText("Код сопряжения SMART POS", pairingCode);
         });
 
         statusView = text(statusText(), 14, running ? mint : 0xffffc45c, true);
@@ -244,6 +268,17 @@ public class MainActivity extends Activity {
         activityView.setPadding(14, 12, 14, 12);
         activityView.setBackgroundColor(panel);
         root.addView(activityView, new LinearLayout.LayoutParams(-1, -2));
+
+        Button clearEvents = button("ОЧИСТИТЬ ЖУРНАЛ СОБЫТИЙ", Color.rgb(105, 49, 61));
+        root.addView(clearEvents, new LinearLayout.LayoutParams(-1, 48));
+        clearEvents.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("Очистить журнал?")
+                .setMessage("Удалятся только локальные записи демонстрационных событий.")
+                .setPositiveButton("Очистить", (d, w) -> {
+                    synchronized (operations) { operations.clear(); saveOperationsLocked(); }
+                    if (activityView != null) activityView.setText(activityText());
+                    toast("Журнал очищен");
+                }).setNegativeButton("Отмена", null).show());
 
         Button info = button("О ПРОЕКТЕ И БЕЗОПАСНОСТЬ", panelLight);
         root.addView(info, new LinearLayout.LayoutParams(-1, 50));
@@ -326,6 +361,7 @@ public class MainActivity extends Activity {
     private void startServer() {
         if (running) { toast("Сервер уже запущен"); return; }
         if (sessionActive.get()) { toast("Терминал уже подключён"); return; }
+        if (System.currentTimeMillis() < authBlockedUntil) { toast("Защита от перебора активна. Подождите минуту."); return; }
         if (pairingCode.isEmpty() || codeExpiresAt < System.currentTimeMillis()) generateCode();
         String ip = localIp();
         if ("не определён".equals(ip) || "не Wi-Fi".equals(ip)) {
@@ -338,7 +374,7 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try (ServerSocket listener = new ServerSocket()) {
                 listener.setReuseAddress(true);
-                listener.bind(new java.net.InetSocketAddress(PORT));
+                listener.bind(new InetSocketAddress(InetAddress.getByName(ip), PORT));
                 server = listener;
                 runOnUiThread(() -> {
                     if (statusView != null) statusView.setText(statusText());
@@ -347,11 +383,17 @@ public class MainActivity extends Activity {
                 while (running) {
                     try {
                         Socket client = listener.accept();
-                        if (sessionActive.get()) {
-                            try (PrintWriter out = new PrintWriter(client.getOutputStream(), true)) { out.println("BUSY"); }
-                            client.close();
+                        if (System.currentTimeMillis() < authBlockedUntil) {
+                            sendAndClose(client, "LOCKED");
+                        } else if (sessionActive.get()) {
+                            sendAndClose(client, "BUSY");
+                        } else if (!clientSlots.tryAcquire()) {
+                            sendAndClose(client, "BUSY");
                         } else {
-                            new Thread(() -> handleClient(client), "smart-pos-client").start();
+                            new Thread(() -> {
+                                try { handleClient(client); }
+                                finally { clientSlots.release(); }
+                            }, "smart-pos-client").start();
                         }
                     } catch (SocketException e) {
                         if (running) throw e;
@@ -376,6 +418,10 @@ public class MainActivity extends Activity {
             socket.setSoTimeout(10000);
             BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
             PrintWriter out = new PrintWriter(socket.getOutputStream(), true);
+            if (System.currentTimeMillis() < authBlockedUntil) {
+                out.println("LOCKED");
+                return;
+            }
             byte[] random = new byte[18];
             secureRandom.nextBytes(random);
             String nonce = Base64.encodeToString(random, Base64.NO_WRAP);
@@ -383,9 +429,10 @@ public class MainActivity extends Activity {
 
             String supplied = in.readLine();
             String codeSnapshot = pairingCode;
-            boolean codeCurrent = !codeSnapshot.isEmpty() && System.currentTimeMillis() <= codeExpiresAt;
+            long expirySnapshot = codeExpiresAt;
+            boolean codeCurrent = !codeSnapshot.isEmpty() && System.currentTimeMillis() <= expirySnapshot;
             boolean valid = false;
-            if (codeCurrent && supplied != null) {
+            if (codeCurrent && supplied != null && supplied.length() <= 128) {
                 String expected = hmac(codeSnapshot, nonce);
                 valid = MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),
                         supplied.trim().toLowerCase(Locale.US).getBytes(StandardCharsets.UTF_8));
@@ -395,14 +442,17 @@ public class MainActivity extends Activity {
                 if (failures >= 5) {
                     pairingCode = "";
                     codeExpiresAt = 0L;
+                    authBlockedUntil = System.currentTimeMillis() + 60_000L;
+                    failedAttempts.set(0);
                     runOnUiThread(() -> {
                         updateAdminStatus();
-                        toast("Код сброшен после пяти неверных попыток");
+                        toast("Слишком много неверных кодов. Пауза 60 секунд.");
                     });
                 }
-                out.println("DENIED");
+                out.println(System.currentTimeMillis() < authBlockedUntil ? "LOCKED" : "DENIED");
                 return;
             }
+            failedAttempts.set(0);
             if (!running) {
                 out.println("DENIED");
                 return;
@@ -456,10 +506,54 @@ public class MainActivity extends Activity {
         synchronized (operations) {
             operations.add(0, event);
             while (operations.size() > 20) operations.remove(operations.size() - 1);
+            saveOperationsLocked();
         }
         runOnUiThread(() -> {
             if (activityView != null) activityView.setText(activityText());
         });
+    }
+
+    private void loadOperations() {
+        String raw = prefs.getString("demo_events", "[]");
+        try {
+            org.json.JSONArray array = new org.json.JSONArray(raw);
+            synchronized (operations) {
+                operations.clear();
+                for (int i = 0; i < array.length() && i < 20; i++) {
+                    String item = array.optString(i, "");
+                    if (!item.isEmpty() && item.length() <= 240) operations.add(item);
+                }
+            }
+        } catch (Exception ignored) {
+            synchronized (operations) { operations.clear(); }
+        }
+    }
+
+    private void saveOperationsLocked() {
+        org.json.JSONArray array = new org.json.JSONArray();
+        for (String item : operations) array.put(item);
+        prefs.edit().putString("demo_events", array.toString()).apply();
+    }
+
+    private void copyText(String label, String value) {
+        if (value == null || value.trim().isEmpty() || value.contains("не определён")) {
+            toast("Значение пока недоступно");
+            return;
+        }
+        ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (clipboard != null) {
+            clipboard.setPrimaryClip(ClipData.newPlainText(label, value));
+            toast("Скопировано: " + label);
+        } else toast("Буфер обмена недоступен");
+    }
+
+    private void sendAndClose(Socket client, String response) {
+        try (Socket socket = client;
+             PrintWriter out = new PrintWriter(socket.getOutputStream(), true)) {
+            out.println(response);
+        } catch (Exception ignored) {
+            // The other device may close the socket before receiving the status.
+        }
     }
 
     private String activityText() {
