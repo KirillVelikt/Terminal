@@ -6,7 +6,7 @@ android {
         applicationId = "com.smartpos.key"
         minSdk = 23
         targetSdk = 28
-        versionCode = 3
-        versionName = "2.1-demo"
+        versionCode = 4
+        versionName = "2.2-demo"
     }
 }
