@@ -199,6 +199,7 @@ public class MainActivity extends Activity implements NfcAdapter.ReaderCallback 
                 nfcStatusView.setTextColor(nfcStatusColor());
             }
             toast("NFC-объект обнаружен. Платёж не выполнялся.");
+            handler.postDelayed(this::refreshNfcStatus, 6200L);
         });
     }
 
