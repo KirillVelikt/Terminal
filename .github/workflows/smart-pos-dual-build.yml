@@ -1,4 +1,4 @@
-name: SMART POS Dual APKs (Build)
+name: SMART POS Dual APKs (Release build)
 
 on:
   workflow_dispatch:
@@ -40,18 +40,26 @@ jobs:
         uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: "8.9"
-      - name: Build both debug APKs
-        run: gradle --no-daemon -p dual-pos assembleDebug
-      - name: Verify APK outputs
+      - name: Run unit checks and build both debug APKs
+        run: gradle --no-daemon -p dual-pos clean testDebugUnitTest assembleDebug
+      - name: Verify APK outputs and signatures
+        shell: bash
         run: |
-          test -s dual-pos/terminal/build/outputs/apk/debug/terminal-debug.apk
-          test -s dual-pos/key/build/outputs/apk/debug/key-debug.apk
+          set -euo pipefail
+          TERMINAL_APK="dual-pos/terminal/build/outputs/apk/debug/terminal-debug.apk"
+          KEY_APK="dual-pos/key/build/outputs/apk/debug/key-debug.apk"
+          test -s "$TERMINAL_APK"
+          test -s "$KEY_APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$TERMINAL_APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$KEY_APK"
+          sha256sum "$TERMINAL_APK" "$KEY_APK" > dual-pos/SHA256SUMS.txt
       - name: Upload Terminal APK
         uses: actions/upload-artifact@v4
         with:
           name: SMART-POS-Terminal-debug-APK
           path: dual-pos/terminal/build/outputs/apk/debug/terminal-debug.apk
           if-no-files-found: error
+          retention-days: 30
       - name: Upload Key APK
         uses: actions/upload-artifact@v4
         with:
