@@ -24,16 +24,24 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Install Android SDK packages
+        shell: bash
         run: |
-          yes | sdkmanager --licenses
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          set -euo pipefail
+          : "${ANDROID_HOME:?Android SDK is not preinstalled on this runner}"
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager was not found under $ANDROID_HOME/cmdline-tools"
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --licenses
+          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Unpack SMART POS source
-        run: tar -xzf SMART-POS-TERMINAL-source.tar.gz
+        run: |
+          set -euo pipefail
+          tar -tzf SMART-POS-TERMINAL-source.tar.gz
+          tar -xzf SMART-POS-TERMINAL-source.tar.gz
 
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v5
