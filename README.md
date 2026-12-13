@@ -18,3 +18,10 @@ SMART POS is an **offline demonstration simulator**. It does not connect to bank
 The workflow builds a debug APK. It is not a release-signed APK. A release build must be signed separately with a private keystore that must never be committed to this repository.
 
 See the archive's `README.md` and `PROJECT_STATUS.md` for project details and the current implementation checklist. Build and runtime checks are not claimed until the Actions run completes successfully and the app is tested on a device.
+
+
+## Two-app SMART POS demo (new)
+
+The separate project in [dual-pos](dual-pos/) contains two independent Android apps: [Terminal](dual-pos/terminal/) and [Key](dual-pos/key/). Build them using the **SMART POS Dual APKs** workflow in the Actions tab. It publishes two artifacts: `SMART-POS-Terminal-debug-APK` and `SMART-POS-Key-debug-APK`.
+
+Pairing is limited to a one-time code over a local Wi-Fi network that the user controls. The apps do not scan networks. All operations and receipts are simulation-only; receipts are visibly marked as not paid.
