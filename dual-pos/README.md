@@ -10,7 +10,8 @@ Two separate Android applications are built from this project.
 - Configurable cashier and terminal labels.
 - Local history of the last 50 simulated operations.
 - Demo receipt that is permanently marked **DEMO — NOT PAID**.
-- Exit gate with demo PIN `1234`.
+- Pairing gate: the amount keypad stays locked until SMART POS Key confirms the one-time code.
+- Exit gate with demo PIN `1234` for the in-app exit and Android Back action.
 
 ## SMART POS Key
 
